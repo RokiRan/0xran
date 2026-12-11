@@ -1,0 +1,470 @@
+---
+import type { Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  slug: string;
+}
+
+const { lang, slug } = Astro.props;
+const labels = lang === 'zh'
+  ? {
+      like: '喜欢这篇文章', liked: '已喜欢', likeNote: '无需登录，喜欢就点一下',
+      title: '讨论', intro: '不用注册，留个名字就能说两句。评论公开显示，请勿留下隐私信息。',
+      nickname: '昵称', nicknamePlaceholder: '怎么称呼你', comment: '评论',
+      commentPlaceholder: '写下你的想法……', submit: '发布评论', submitting: '发布中…',
+      reply: '回复', replyingTo: '正在回复', cancelReply: '取消回复',
+      empty: '还没有评论。第一句，等你来。', loading: '正在加载评论……',
+      loadError: '互动功能暂时不可用，请稍后刷新重试。',
+      likeError: '点赞没有保存，请重试。', commentError: '评论没有发布，请重试。',
+      published: '评论已发布。', commentCount: '条评论',
+      note: '无需登录 · 昵称可随意填写 · 每 10 分钟最多发布 5 条',
+    }
+  : {
+      like: 'Like this article', liked: 'Liked', likeNote: 'No account needed. Leave a little appreciation.',
+      title: 'Discussion', intro: 'No registration. Pick a name and join in. Comments are public, so please do not share private information.',
+      nickname: 'Nickname', nicknamePlaceholder: 'What should we call you?', comment: 'Comment',
+      commentPlaceholder: 'Share your thoughts…', submit: 'Post comment', submitting: 'Posting…',
+      reply: 'Reply', replyingTo: 'Replying to', cancelReply: 'Cancel reply',
+      empty: 'No comments yet. Yours could be the first.', loading: 'Loading comments…',
+      loadError: 'Interactions are unavailable right now. Please refresh and try again.',
+      likeError: 'Your like could not be saved. Please try again.', commentError: 'Your comment could not be posted. Please try again.',
+      published: 'Your comment is live.', commentCount: 'comments',
+      note: 'No login · Any nickname · Up to 5 comments every 10 minutes',
+    };
+---
+
+<section
+  class="post-interactions"
+  data-post-interactions
+  data-post-slug={slug}
+  data-lang={lang}
+  data-labels={JSON.stringify(labels)}
+  aria-labelledby="interaction-title"
+>
+  <div class="interaction-like">
+    <button class="like-button" type="button" data-like disabled aria-pressed="false">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" />
+      </svg>
+      <span data-like-label>{labels.like}</span>
+      <span class="like-count tabular" data-like-count>0</span>
+    </button>
+    <span class="like-note">{labels.likeNote}</span>
+  </div>
+
+  <div class="interaction-comments">
+    <header class="comments-header">
+      <h2 id="interaction-title">
+        {labels.title}
+        <span class="comment-total tabular" data-comment-total></span>
+      </h2>
+      <p>{labels.intro}</p>
+    </header>
+
+    <form class="comment-form" data-comment-form>
+      <div class="honeypot" aria-hidden="true">
+        <label>Website<input type="text" name="website" tabindex="-1" autocomplete="off" /></label>
+      </div>
+
+      <div class="reply-banner" data-reply-banner hidden>
+        <span>{labels.replyingTo} <strong data-reply-name></strong></span>
+        <button type="button" data-cancel-reply>{labels.cancelReply}</button>
+      </div>
+
+      <div class="form-grid">
+        <label>
+          <span>{labels.nickname}</span>
+          <input
+            type="text"
+            name="nickname"
+            maxlength="30"
+            required
+            autocomplete="nickname"
+            placeholder={labels.nicknamePlaceholder}
+          />
+        </label>
+        <label class="comment-field">
+          <span>{labels.comment}</span>
+          <textarea
+            name="content"
+            rows="5"
+            maxlength="1000"
+            required
+            placeholder={labels.commentPlaceholder}
+          ></textarea>
+        </label>
+      </div>
+
+      <div class="form-footer">
+        <span class="form-note">{labels.note}</span>
+        <button class="submit-button" type="submit" data-submit disabled>{labels.submit}</button>
+      </div>
+      <p class="interaction-status" data-status role="status" aria-live="polite"></p>
+    </form>
+
+    <div class="comment-list" data-comments>
+      <p class="comments-empty" data-loading>{labels.loading}</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  type InteractionComment = {
+    id: string;
+    parent_id: string | null;
+    nickname: string;
+    content: string;
+    created_at: string;
+  };
+
+  type InteractionLabels = {
+    like: string;
+    liked: string;
+    likeError: string;
+    commentError: string;
+    published: string;
+    reply: string;
+    empty: string;
+    loadError: string;
+    submitting: string;
+    submit: string;
+    commentCount: string;
+  };
+
+  const visitorId = () => {
+    const key = 'blog-visitor-id';
+    try {
+      const existing = localStorage.getItem(key);
+      if (existing) return existing;
+      const created = crypto.randomUUID();
+      localStorage.setItem(key, created);
+      return created;
+    } catch {
+      return crypto.randomUUID();
+    }
+  };
+
+  async function request(url: string, options?: RequestInit) {
+    const response = await fetch(url, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    return data;
+  }
+
+  function setupInteractions(root: HTMLElement) {
+    if (root.dataset.ready === 'true') return;
+    root.dataset.ready = 'true';
+
+    const slug = root.dataset.postSlug!;
+    const lang = root.dataset.lang!;
+    const labels = JSON.parse(root.dataset.labels!) as InteractionLabels;
+    const likeButton = root.querySelector<HTMLButtonElement>('[data-like]')!;
+    const likeLabel = root.querySelector<HTMLElement>('[data-like-label]')!;
+    const likeCount = root.querySelector<HTMLElement>('[data-like-count]')!;
+    const commentTotal = root.querySelector<HTMLElement>('[data-comment-total]')!;
+    const commentList = root.querySelector<HTMLElement>('[data-comments]')!;
+    const form = root.querySelector<HTMLFormElement>('[data-comment-form]')!;
+    const submit = root.querySelector<HTMLButtonElement>('[data-submit]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const replyBanner = root.querySelector<HTMLElement>('[data-reply-banner]')!;
+    const replyName = root.querySelector<HTMLElement>('[data-reply-name]')!;
+    const cancelReply = root.querySelector<HTMLButtonElement>('[data-cancel-reply]')!;
+    const nicknameInput = form.elements.namedItem('nickname') as HTMLInputElement;
+    const contentInput = form.elements.namedItem('content') as HTMLTextAreaElement;
+    const visitor = visitorId();
+    let parentId: string | null = null;
+
+    try {
+      nicknameInput.value = localStorage.getItem('blog-comment-nickname') || '';
+    } catch {}
+
+    const setStatus = (message = '', isError = false) => {
+      status.textContent = message;
+      status.dataset.error = String(isError);
+    };
+
+    const resetReply = () => {
+      parentId = null;
+      replyBanner.hidden = true;
+      replyName.textContent = '';
+    };
+
+    const commentNode = (comment: InteractionComment, topParentId: string, isReply = false) => {
+      const article = document.createElement('article');
+      article.className = isReply ? 'comment comment--reply' : 'comment';
+      article.dataset.commentId = comment.id;
+
+      const header = document.createElement('header');
+      const author = document.createElement('strong');
+      author.textContent = comment.nickname;
+      const time = document.createElement('time');
+      time.dateTime = comment.created_at;
+      time.textContent = new Intl.DateTimeFormat(lang, {
+        year: 'numeric', month: 'short', day: 'numeric',
+      }).format(new Date(comment.created_at));
+      header.append(author, time);
+
+      const content = document.createElement('p');
+      content.className = 'comment-content';
+      content.textContent = comment.content;
+
+      const reply = document.createElement('button');
+      reply.type = 'button';
+      reply.className = 'reply-button';
+      reply.textContent = labels.reply;
+      reply.dataset.parentId = topParentId;
+      reply.dataset.replyName = comment.nickname;
+      article.append(header, content, reply);
+      return article;
+    };
+
+    const renderComments = (comments: InteractionComment[]) => {
+      commentList.replaceChildren();
+      commentTotal.textContent = `${comments.length} ${labels.commentCount}`;
+      if (!comments.length) {
+        const empty = document.createElement('p');
+        empty.className = 'comments-empty';
+        empty.textContent = labels.empty;
+        commentList.append(empty);
+        return;
+      }
+
+      for (const comment of comments.filter((item) => !item.parent_id)) {
+        commentList.append(commentNode(comment, comment.id));
+        const replies = comments.filter((item) => item.parent_id === comment.id);
+        if (replies.length) {
+          const thread = document.createElement('div');
+          thread.className = 'comment-replies';
+          for (const child of replies) thread.append(commentNode(child, comment.id, true));
+          commentList.append(thread);
+        }
+      }
+    };
+
+    const load = async (showLoading = false) => {
+      if (showLoading) {
+        const loading = document.createElement('p');
+        loading.className = 'comments-empty';
+        loading.textContent = root.querySelector('[data-loading]')?.textContent || '…';
+        commentList.replaceChildren(loading);
+      }
+      try {
+        const data = await request(`/api/interactions?post=${encodeURIComponent(slug)}&visitor=${encodeURIComponent(visitor)}`);
+        likeCount.textContent = String(data.likes);
+        likeButton.dataset.liked = String(data.liked);
+        likeButton.setAttribute('aria-pressed', String(data.liked));
+        likeLabel.textContent = data.liked ? labels.liked : labels.like;
+        renderComments(data.comments);
+        likeButton.disabled = false;
+        submit.disabled = false;
+      } catch {
+        likeButton.disabled = true;
+        submit.disabled = true;
+        commentList.replaceChildren();
+        const error = document.createElement('p');
+        error.className = 'comments-empty';
+        error.textContent = labels.loadError;
+        commentList.append(error);
+      }
+    };
+
+    likeButton.addEventListener('click', async () => {
+      likeButton.disabled = true;
+      setStatus();
+      try {
+        const data = await request('/api/interactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'toggleLike', post: slug, visitor }),
+        });
+        likeCount.textContent = String(data.likes);
+        likeButton.dataset.liked = String(data.liked);
+        likeButton.setAttribute('aria-pressed', String(data.liked));
+        likeLabel.textContent = data.liked ? labels.liked : labels.like;
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : labels.likeError, true);
+      } finally {
+        likeButton.disabled = false;
+      }
+    });
+
+    commentList.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('.reply-button');
+      if (!button) return;
+      parentId = button.dataset.parentId!;
+      replyName.textContent = button.dataset.replyName || '';
+      replyBanner.hidden = false;
+      setStatus();
+      form.scrollIntoView({
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'center',
+      });
+      contentInput.focus({ preventScroll: true });
+    });
+
+    cancelReply.addEventListener('click', resetReply);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+      submit.disabled = true;
+      submit.textContent = labels.submitting;
+      setStatus();
+      const data = new FormData(form);
+      try {
+        await request('/api/interactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'comment',
+            post: slug,
+            parentId,
+            nickname: data.get('nickname'),
+            content: data.get('content'),
+            website: data.get('website'),
+          }),
+        });
+        try {
+          localStorage.setItem('blog-comment-nickname', nicknameInput.value.trim());
+        } catch {}
+        contentInput.value = '';
+        resetReply();
+        await load();
+        setStatus(labels.published);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : labels.commentError, true);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = labels.submit;
+      }
+    });
+
+    load();
+  }
+
+  const initialize = () => {
+    document.querySelectorAll<HTMLElement>('[data-post-interactions]').forEach(setupInteractions);
+  };
+  document.addEventListener('astro:page-load', initialize);
+  initialize();
+</script>
+
+<style>
+  .post-interactions {
+    margin-top: var(--sp-8);
+    padding-top: var(--sp-6);
+    border-top: 1px solid var(--border);
+  }
+
+  .interaction-like {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    margin-bottom: var(--sp-8);
+  }
+
+  .like-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    color: var(--fg);
+    font: 500 0.875rem var(--font-body);
+    cursor: pointer;
+    transition: border-color var(--dur-micro), color var(--dur-micro), transform var(--dur-micro);
+  }
+
+  .like-button svg {
+    fill: transparent;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    transition: fill var(--dur-micro), transform var(--dur-micro);
+  }
+
+  .like-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .like-button:active:not(:disabled) { transform: scale(0.97); }
+  .like-button[data-liked='true'] { color: var(--accent); border-color: var(--accent); }
+  .like-button[data-liked='true'] svg { fill: currentColor; transform: scale(1.05); }
+  .like-button:disabled { opacity: 0.55; cursor: wait; }
+  .like-count { padding-left: 3px; color: var(--muted); }
+  .like-note { color: var(--subtle); font-size: var(--fs-small); }
+
+  .comments-header { margin-bottom: var(--sp-5); }
+  .comments-header h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 var(--sp-2); }
+  .comment-total { color: var(--subtle); font: 400 var(--fs-meta) var(--font-body); }
+  .comments-header p { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+
+  .comment-form {
+    padding: var(--sp-5);
+    border: 1px solid var(--border);
+    border-radius: var(--r-3);
+    background: var(--surface);
+  }
+
+  .honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  .form-grid { display: grid; gap: var(--sp-4); }
+  .comment-form label { display: grid; gap: 7px; color: var(--muted); font-size: var(--fs-small); }
+  .comment-form input,
+  .comment-form textarea {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: var(--r-2);
+    background: var(--bg);
+    color: var(--fg);
+    font: 400 0.9375rem/1.6 var(--font-body);
+    padding: 10px 12px;
+    transition: border-color var(--dur-micro);
+  }
+  .comment-form input:focus,
+  .comment-form textarea:focus { border-color: var(--accent); outline: none; }
+  .comment-form textarea { resize: vertical; min-height: 120px; }
+  .comment-form ::placeholder { color: var(--subtle); }
+
+  .form-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin-top: var(--sp-4); }
+  .form-note { color: var(--subtle); font-size: var(--fs-meta); }
+  .submit-button {
+    flex: none;
+    border: 1px solid var(--fg);
+    border-radius: var(--r-2);
+    background: var(--fg);
+    color: var(--bg);
+    padding: 9px 16px;
+    font: 500 0.875rem var(--font-body);
+    cursor: pointer;
+  }
+  .submit-button:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .submit-button:disabled { opacity: 0.55; cursor: wait; }
+
+  .interaction-status { min-height: 1.2em; margin: var(--sp-3) 0 0; color: var(--success); font-size: var(--fs-small); }
+  .interaction-status:empty { display: none; }
+  .interaction-status[data-error='true'] { color: var(--danger); }
+  .reply-banner { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: 8px 10px; border-radius: var(--r-1); background: var(--accent-soft); color: var(--muted); font-size: var(--fs-small); }
+  .reply-banner[hidden] { display: none; }
+  .reply-banner button { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 4px; }
+
+  .comment-list { margin-top: var(--sp-5); }
+  .comments-empty { color: var(--subtle); font-size: var(--fs-small); padding: var(--sp-5) 0; }
+  .comment { padding: var(--sp-5) 0; border-top: 1px solid var(--border); }
+  .comment header { display: flex; align-items: baseline; gap: var(--sp-3); }
+  .comment header strong { font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+  .comment time { color: var(--subtle); font-size: var(--fs-meta); }
+  .comment-content { margin: var(--sp-2) 0; color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .reply-button { border: 0; background: none; color: var(--muted); font: 500 var(--fs-meta) var(--font-body); padding: 4px 0; cursor: pointer; }
+  .reply-button:hover { color: var(--accent); }
+  .comment-replies { margin-left: var(--sp-5); padding-left: var(--sp-4); border-left: 1px solid var(--border); }
+  .comment--reply { padding-bottom: 0; }
+
+  @media (max-width: 600px) {
+    .interaction-like { align-items: flex-start; flex-direction: column; gap: var(--sp-2); }
+    .comment-form { padding: var(--sp-4); }
+    .form-footer { align-items: flex-start; flex-direction: column; }
+    .submit-button { width: 100%; }
+    .comment-replies { margin-left: var(--sp-2); padding-left: var(--sp-3); }
+  }
+</style>

@@ -1,6 +1,6 @@
 # 0xran.com
 
-冉再兴（Roki Ran）的个人站点：博客 + 项目展示。Astro 5 全静态输出，中英双语，无数据库、无后端、无客户端框架。
+冉再兴（Roki Ran）的个人站点：博客 + 项目展示。Astro 5 静态输出，中英双语。文章支持匿名点赞与评论（后端走 Vercel Functions + Supabase）。
 
 **线上**：https://0xran.com
 
@@ -10,6 +10,8 @@
 - [Tailwind CSS 4](https://tailwindcss.com/)（`@tailwindcss/vite`）+ 少量手写 CSS（`src/styles/global.css`）
 - Shiki 代码高亮（Astro 内置，默认主题）
 - `@astrojs/rss` — 双语 RSS
+- `@vercel/analytics` — 访问统计
+- 互动功能：Vercel Functions（`api/`）+ Supabase Postgres（匿名点赞、评论、回复）
 - 包管理：pnpm
 
 ## 常用命令
@@ -24,6 +26,10 @@ pnpm preview      # 本地预览构建产物
 ## 目录结构
 
 ```
+api/
+└── interactions.js        # Vercel Function：点赞 / 评论 / 回复 / 限流
+supabase/
+└── migrations/            # 数据库结构与函数（生产库已应用）
 src/
 ├── content.config.ts      # blog / projects 两个 collection 的 schema
 ├── content/
@@ -82,6 +88,16 @@ status: shipped        # wip（进行中）/ shipped（已发布）/ archived（
 
    数组顺序即展示顺序。漏掉这一步项目详情页仍会生成，但列表页会静默不显示。
 3. 同步更新 `src/i18n/ui.ts` 里写死的 `home.featured.meta` 计数（`2 of 2` / `2 / 2`）。
+
+## 点赞与评论
+
+- 前端组件：`src/components/PostInteractions.astro`，由 `src/pages/[lang]/blog/[slug].astro` 引入。中英文文章共享同一套点赞与评论（按 slug 聚合）。
+- 接口：`api/interactions.js`（Vercel Function）。`GET` 读取点赞数与评论，`POST` 切换点赞或发表评论。
+- 数据库：Supabase 项目 `ranzaixing-blog`，表 `blog_post_likes`、`blog_comments`、`blog_rate_limits`，函数 `blog_toggle_like`、`blog_hit_rate_limit`。
+- 安全：匿名角色没有任何表策略，数据库只允许服务端密钥访问；前端只暴露同源 `/api/interactions`；写入前校验同源、长度与链接数量，另有蜜罐字段与基于 IP 加盐哈希的限流（点赞 10 分钟 40 次，评论 10 分钟 5 条）。
+- 评论按纯文本渲染，不解析 HTML；只支持一级回复。隐藏垃圾评论：把 `blog_comments.status` 改为 `hidden`。
+- 环境变量：`SUPABASE_URL`、`SUPABASE_SECRET_KEY`、`INTERACTION_IP_SALT`。本地放 `.env.local`（不入库），Vercel 已在 Production / Preview / Development 全部配置。
+- 本地冒烟测试：`node --env-file=.env.local tests/interactions.smoke.js`，使用独立测试 slug，不污染真实文章。
 
 ## 约定与坑
 
