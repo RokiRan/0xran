@@ -134,6 +134,21 @@ async function getInteractions(req, res) {
   });
 }
 
+async function recordView(req, res, body) {
+  if (!isPostSlug(body.post)) return respond(res, 400, { error: 'Invalid view request.' });
+
+  // Allow normal reading and refreshes while limiting deliberate inflation.
+  if (!(await checkRateLimit(req, `view:${body.post}`, 600, 10))) {
+    return respond(res, 429, { error: 'Too many views. Please try again later.' }, { 'Retry-After': '600' });
+  }
+
+  const { data } = await supabase('rpc/blog_increment_post_view', {
+    method: 'POST',
+    body: { p_post_slug: body.post },
+  });
+  return respond(res, 200, { views: Number(data) });
+}
+
 async function toggleLike(req, res, body) {
   if (!isPostSlug(body.post) || !isUuid(body.visitor)) {
     return respond(res, 400, { error: 'Invalid like request.' });
@@ -204,6 +219,7 @@ export default async function handler(req, res) {
     if (!sameOrigin(req)) return respond(res, 403, { error: 'Cross-origin requests are not allowed.' });
 
     const body = parseBody(req);
+    if (body.action === 'view') return await recordView(req, res, body);
     if (body.action === 'toggleLike') return await toggleLike(req, res, body);
     if (body.action === 'comment') return await addComment(req, res, body);
     return respond(res, 400, { error: 'Unknown action.' });

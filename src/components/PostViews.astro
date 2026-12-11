@@ -1,0 +1,77 @@
+---
+import type { Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  slug: string;
+}
+
+const { lang, slug } = Astro.props;
+const labels = lang === 'zh'
+  ? { one: '次阅读', many: '次阅读' }
+  : { one: 'view', many: 'views' };
+---
+
+<span
+  class="post-views"
+  data-post-views
+  data-post-slug={slug}
+  data-lang={lang}
+  data-labels={JSON.stringify(labels)}
+  aria-live="polite"
+  hidden
+>
+  <span class="dot" aria-hidden="true"></span>
+  <span>
+    <span class="tabular" data-post-view-count></span>
+    <span data-post-view-label>{labels.many}</span>
+  </span>
+</span>
+
+<script>
+  type ViewLabels = { one: string; many: string };
+
+  async function recordView(root: HTMLElement) {
+    if (root.dataset.started === 'true') return;
+    root.dataset.started = 'true';
+
+    // Local page views should not inflate production counters.
+    if (import.meta.env.DEV) return;
+
+    try {
+      const response = await fetch('/api/interactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'view', post: root.dataset.postSlug }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !Number.isSafeInteger(data.views) || data.views < 0) {
+        throw new Error('Could not record the page view.');
+      }
+
+      const labels = JSON.parse(root.dataset.labels!) as ViewLabels;
+      root.querySelector<HTMLElement>('[data-post-view-count]')!.textContent =
+        new Intl.NumberFormat(root.dataset.lang).format(data.views);
+      root.querySelector<HTMLElement>('[data-post-view-label]')!.textContent =
+        data.views === 1 ? labels.one : labels.many;
+      root.hidden = false;
+    } catch {
+      // View analytics are non-essential; leave the article UI undisturbed.
+      root.hidden = true;
+    }
+  }
+
+  const initialize = () => {
+    document.querySelectorAll<HTMLElement>('[data-post-views]').forEach(recordView);
+  };
+  document.addEventListener('astro:page-load', initialize);
+  initialize();
+</script>
+
+<style>
+  .post-views:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+</style>

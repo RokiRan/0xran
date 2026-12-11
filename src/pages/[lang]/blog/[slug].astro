@@ -3,6 +3,7 @@ import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import Icon from '../../../components/Icon.astro';
 import PostInteractions from '../../../components/PostInteractions.astro';
+import PostViews from '../../../components/PostViews.astro';
 import { useTranslations, localePath, formatDate } from '../../../i18n/utils';
 import { languages, type Lang } from '../../../i18n/ui';
 
@@ -66,6 +67,7 @@ const jsonLd = {
           <span class="tags">
             {d.tags.map((tag) => <span class="tag">{tag}</span>)}
           </span>
+          <PostViews lang={lang} slug={slug} />
         </div>
       </div>
     </header>

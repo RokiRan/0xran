@@ -43,6 +43,18 @@ const initial = await call('GET');
 assert.equal(initial.statusCode, 200);
 assert.ok(Array.isArray(initial.payload.comments));
 
+const firstView = await call('POST', { body: { action: 'view', post } });
+assert.equal(firstView.statusCode, 200);
+assert.ok(Number.isSafeInteger(firstView.payload.views));
+assert.ok(firstView.payload.views >= 1);
+
+const secondView = await call('POST', { body: { action: 'view', post } });
+assert.equal(secondView.statusCode, 200);
+assert.equal(secondView.payload.views, firstView.payload.views + 1);
+
+const invalidView = await call('POST', { body: { action: 'view', post: '../invalid' } });
+assert.equal(invalidView.statusCode, 400);
+
 const liked = await like();
 assert.equal(liked.statusCode, 200);
 assert.equal(liked.payload.liked, true);
@@ -99,7 +111,7 @@ assert.ok(!finalComments.some((item) => item.content === 'bot'));
 
 console.log(JSON.stringify({
   ok: true,
-  checks: ['GET', 'like/unlike', 'comment', 'reply', 'nested-reply rejection', 'honeypot', 'origin check', 'rate limit'],
+  checks: ['GET', 'views increment', 'invalid view rejection', 'like/unlike', 'comment', 'reply', 'nested-reply rejection', 'honeypot', 'origin check', 'rate limit'],
   testPost: post,
   commentsToClean: finalComments.length,
 }, null, 2));
