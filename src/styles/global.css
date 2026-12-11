@@ -1079,6 +1079,55 @@
   .article-body li + li {
     margin-top: 0.5em;
   }
+  .article-body table {
+    width: 100%;
+    max-width: var(--w-prose);
+    margin: var(--sp-5) auto;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+  .article-body th,
+  .article-body td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .article-body th:first-child,
+  .article-body td:first-child {
+    width: 28%;
+  }
+  .article-body thead th {
+    background: var(--surface);
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--fs-meta);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .article-body tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  @media (max-width: 600px) {
+    .article-body table:has(th:nth-child(3)) {
+      display: block;
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    .article-body table:has(th:nth-child(3)) thead,
+    .article-body table:has(th:nth-child(3)) tbody {
+      display: table;
+      width: 640px;
+      table-layout: fixed;
+    }
+  }
   .article-body blockquote {
     font-family: var(--font-display);
     font-style: italic;
